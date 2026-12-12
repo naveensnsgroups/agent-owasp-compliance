@@ -38,6 +38,34 @@
 - **Agentic (ASI):** 2 Pass, 4 Partial, 4 Fail. ASI07 counts as Pass on this scale.
 - **LLM Top 10:** 0 Pass, 4 Partial, 6 Fail.
 
+## Code Review Findings
+
+Read-only review of the agent, routes, auth, fraud pipeline, CLIP sidecar and semantic cache. Verdict: not ready to merge. The reviewer returned 10 findings; lower-ranked items are listed under Notes.
+
+| # | Severity | Location | Problem | Suggested fix |
+|---|---|---|---|---|
+| CR1 | Critical | `backend/src/fraud.ts:103`, `:197`, `:417` | Reads any path the model or customer supplies and sends the contents to Gemini or Sightengine. | Accept only upload IDs issued by `/api/chat/upload`, looked up server-side. |
+| CR2 | High | `backend/clip_service.py:22-27` | Fetches any http(s) URL and opens any local path. Enables SSRF and file reads. | Allow only the uploads directory and the catalog host. Block private and link-local addresses. Return generic errors. |
+| CR3 | High | `backend/src/agent/tools.ts:720` | Damage refunds are created without checking that the three photos passed. The only gate is an advisory re-prompt (`graph.ts:566-582`). | Enforce a stored successful evidence check in the tool. Drop tool calls that fail the gate. |
+| CR4 | High | `backend/src/agent/graph.ts:423` | Customer-typed `[Evidence photos:` text sets `evidenceUploaded` and skips the input guard. | Set evidence only from server-side upload records. Reject client-typed markers. |
+| CR5 | High | `backend/src/agent/tools.ts:1226` | Cancel changes case status with no `interrupt()` confirmation. | Wrap cancel in `interrupt()`, as `createReturnRequest` does. |
+| CR6 | High | `backend/src/fraud.ts:568` | If the CLIP defect check throws, the pipeline returns APPROVED. Missing keys also pass. | Fail closed to manual review on every fallback. |
+| CR7 | High | `backend/src/agent/graph.ts:408-412`, `:808-812` | Input and output guards fail open on error. | Fail closed on input. Replace the output draft with the fallback on error. |
+| CR8 | Medium | `backend/src/agent/tools.ts:1513`, `:1450` | Update and reschedule run without confirmation. Reschedule reports success even when no pickup task exists. | Add confirmation. Validate the address. Return an error when no task exists. |
+| CR9 | Medium | `backend/src/agent/tools.ts:1578-1608` | Update writes are not in a transaction, and insert errors are swallowed. A failed write still returns `updated: true`. | Use one transaction. Remove the silent catches. |
+| CR10 | Medium | `backend/src/routes/auth.ts:81`, `:120-131` | Login limits are keyed on email, not IP. Logout does not revoke JWTs. | Rate-limit by IP and email. Add token-version checks. |
+
+**Notes (not in the top 10):**
+- `backend/src/agent/tools.ts:335`: `Math.max` used where `Math.min` appears intended for the order limit.
+- `backend/src/agent/tools.ts:1603`: placeholder pickup address `Registered Customer Address`.
+- `backend/src/agent/tools.ts:1020-1034`: escalation paths to review.
+- `backend/src/http.ts:27-40`: no logout token revocation.
+- The backend has no test files.
+
+**Not checked by the reviewer:** `tools.ts` lines 370–676 and 1256–1440, and the full text of `prompts.ts`.
+
+**Verification note:** CR1, CR2, CR4 and CR5 match what I read directly in this session. The rest are from the reviewer's reading and were not re-verified.
+
 ## Not Verified
 - No runtime tests, app runs, dependency audits, or full frontend review.
 - Line numbers reflect the files as read in this session.
